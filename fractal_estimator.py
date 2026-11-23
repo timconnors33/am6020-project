@@ -4,6 +4,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image, ImageDraw
 import math
+import random
+
+random.seed(41)
 
 class Box:
     def __init__(self, x_start, x_end, y_start, y_end, is_coastline = False):
@@ -35,20 +38,27 @@ def is_coastline(image, background_color):
          return True
      return False
 
-def compute_fractal_dimension(image, box_divisor, background_color):
+def draw_grid_square(draw, is_coastline, x_start, x_end, y_start, y_end):
+    draw.rectangle(((x_start, y_start),(x_end, y_end)), outline = (0, 0, 0, 127))
+    if is_coastline:
+        draw.rectangle(((x_start, y_start),(x_end, y_end)), fill = (0, 0, 0, 127))
+
+def compute_fractal_dimension(image, box_divisor, background_color, offset):
     image = image.convert('RGB')
     boxes = []
     box_side_length_pixels = image.width / box_divisor
+    box_side_length_pixels = int(box_side_length_pixels)
     box_count = box_divisor ** 2
     axis_box_count = box_divisor
     coastline_box_count = 0
     for y in range(axis_box_count):
-        y_start = (y % axis_box_count) * box_side_length_pixels
-        y_end = y_start + box_side_length_pixels - 1
+        y_start = (y % axis_box_count) * box_side_length_pixels + offset
+        y_end = (y_start + box_side_length_pixels - 1) % image.width
         for x in range(axis_box_count):     
-            x_start = (x % axis_box_count) * box_side_length_pixels
-            x_end = x_start + box_side_length_pixels - 1
-            box_image = crop_image(image, x_start, x_end, y_start, y_end)
+            x_start = (x % axis_box_count) * box_side_length_pixels + offset
+            x_end = (x_start + box_side_length_pixels - 1) % image.width
+            box_image = crop_image(image, x_start, x_end, y_start, y_end, box_side_length_pixels)
+            #box_image.save(f'./ireland-coastline-overlays/ireland_coastline_overlay{box_divisor ** 2}_box{x},{y}.png')
             contains_coastline = is_coastline(box_image, background_color)
             if contains_coastline:
                 coastline_box_count += 1
@@ -56,16 +66,36 @@ def compute_fractal_dimension(image, box_divisor, background_color):
 
     draw = ImageDraw.Draw(image, "RGBA")
     for box in boxes:
-        draw.rectangle(((box.x_start, box.y_start),(box.x_end, box.y_end)), outline = (0, 0, 0, 127))
-        if box.is_coastline:
-            draw.rectangle(((box.x_start, box.y_start),(box.x_end, box.y_end)), fill = (0, 0, 0, 127))
-    #image.save(f'./ireland-coastline-overlays/ireland_coastline_overlay{box_divisor ** 2}.png')
+        if box.x_start > box.x_end or box.y_start > box.y_end:
+            if box.x_start > box.x_end and box.y_start > box.y_end:
+                # top left
+                draw_grid_square(draw, box.is_coastline, 0, box.x_end, 0, box.y_end)
+                # top right
+                draw_grid_square(draw, box.is_coastline, box.x_start, image.width, 0, box.y_end)
+                # bottom left
+                draw_grid_square(draw, box.is_coastline, 0, box.x_end, box.y_start, image.height)
+                # bottom right
+                draw_grid_square(draw, box.is_coastline, box.x_start, image.width, box.y_start, image.height)
+            elif box.x_start > box.x_end:
+                # left
+                draw_grid_square(draw, box.is_coastline, 0, box.x_end, box.y_start, box.y_end)
+                # right
+                draw_grid_square(draw, box.is_coastline, box.x_start, image.width, box.y_start, box.y_end)
+            else:
+                # top
+                draw_grid_square(draw, box.is_coastline, box.x_start, box.x_end, 0, box.y_end)
+                # bottom
+                draw_grid_square(draw, box.is_coastline, box.x_start, box.x_end, box.y_start, image.height)
+
+        else:
+            draw_grid_square(draw, box.is_coastline, box.x_start, box.x_end, box.y_start, box.y_end)
+    #image.save(f'./ireland-coastline-overlays/ireland_coastline_overlay{box_divisor ** 2}_offset{offset}.png')
     image_array = np.array(image)
 
     num = math.log(coastline_box_count)
     denom = math.log(box_side_length_pixels)
     fractal_dimension = (num / denom)
-    print(f'Box count {box_count}')
+    #print(f'Box count {box_count}')
     print(f'Fractal dimension: {fractal_dimension}')
     return boxes, fractal_dimension, num, denom
 
@@ -73,32 +103,76 @@ def compute_fractal_dimension(image, box_divisor, background_color):
 # coastline paradox, modern research, conclusion
 
 
-def crop_image(image, x_min, x_max, y_min, y_max):
-    image = image.crop((x_min, y_min, x_max, y_max))
-    return image
+def crop_image(image, x_min, x_max, y_min, y_max, side_length_px):
+    if x_min > x_max or y_min > y_max:
+        cropped_image = Image.new("RGB", (side_length_px, side_length_px), 'white')
+        if x_min > x_max and y_min > y_max:
+            bottom_right = image.crop((x_min, y_min, image.width, image.height))
+            bottom_left = image.crop((0, y_min, x_max, image.height))
+            top_right = image.crop((x_min, 0, image.width, y_max))
+            top_left = image.crop((0, 0, x_max, y_max))
+
+            cropped_image.paste(top_left, (0,0))
+            cropped_image.paste(top_right, (top_left.width, 0))
+            cropped_image.paste(bottom_left, (0, top_left.height))
+            cropped_image.paste(bottom_right, (bottom_left.width, top_right.height))
+        elif x_min > x_max:
+            left = image.crop((0, y_min, x_max, y_max))
+            right = image.crop((x_min, y_min, image.width, y_max))
+            cropped_image.paste(left, (0,0))
+            cropped_image.paste(right, (left.width, 0))
+        else:
+            top = image.crop((x_min, 0,  x_max, y_max))
+            bottom = image.crop((x_min, y_min, x_max, image.height))
+
+            cropped_image.paste(top, (0,0))
+            cropped_image.paste(bottom, (0, top.height))
+    else:
+        cropped_image = image.crop((x_min, y_min, x_max, y_max))
+    return cropped_image
 
 image = Image.open('ireland_coastline.png')
 difference = image.width - image.height
 image = image.crop((difference / 2, 0, image.width - difference / 2, image.height))
 image.save('ireland_coastline_processed.png')
 
-print(count_coastline(image, 0, image.width, 0, image.height, [0, 0, 0]))
+""" print(count_coastline(image, 0, image.width, 0, image.height, [0, 0, 0]))
 print(count_coastline(image, 0, image.width, 0, image.height / 2, [0, 0, 0]))
-print(count_coastline(image, 0, image.width, image.height / 2, image.height, [0, 0, 0]))
+print(count_coastline(image, 0, image.width, image.height / 2, image.height, [0, 0, 0])) """
 
 box_count_to_fractal_dimension = {}
 box_count_to_scaling_factor = {}
 
-for i in range(1,100):
-    boxes, fractal_dimension, num, denom = compute_fractal_dimension(image, i, (255, 255, 255))
-    box_count_to_fractal_dimension[len(boxes)] = fractal_dimension
-    box_count_to_scaling_factor[num] = denom
+grid_offset_samples = 20
+
+for i in range(1, 500):
+    total_coastline_boxes = 0
+    average_coastline_boxes = 0
+    if image.width % i == 0:
+        print(f"current i value: {i}")
+        for j in range(grid_offset_samples):
+            if j == 0:
+                offset = 0
+            else:
+                offset = random.randint(0, int(image.width / i))
+            print(f'offset: {offset}')
+            boxes, fractal_dimension, num, denom = compute_fractal_dimension(image, i, (255, 255, 255), offset)
+            total_coastline_boxes += num
+        average_coastline_boxes = total_coastline_boxes / grid_offset_samples
+        box_count_to_fractal_dimension[len(boxes)] = fractal_dimension
+        box_count_to_scaling_factor[denom] = average_coastline_boxes
 
 box_counts = list(box_count_to_fractal_dimension.keys())
-print(box_counts)
+#print(box_counts)
 fractal_dimensions = list(box_count_to_fractal_dimension.values())
-nums = list(box_count_to_scaling_factor.keys())
-denoms = list(box_count_to_scaling_factor.values())
+print(len(list(box_count_to_scaling_factor.keys())))
+
+fit_lower_px = 5
+fit_higher_px = 50
+fit_range = {k:v for k,v in box_count_to_scaling_factor.items() if k >= fit_lower_px and k <= fit_higher_px}
+nums = list(fit_range.values())
+denoms = list(fit_range.keys())
+print(len(denoms))
 slope = np.polyfit(denoms, nums, 1)
 trendline = np.poly1d(slope)
 plt.scatter(denoms, nums)
@@ -107,6 +181,5 @@ plt.ylabel(r'$\ln(N_{\epsilon} (S))$')
 plt.plot(denoms, trendline(denoms), color='red')
 plt.title("Estimating the fractal dimension of Ireland's coastline via box-counting")
 
-plt.show()
-
 print(slope)
+plt.show()

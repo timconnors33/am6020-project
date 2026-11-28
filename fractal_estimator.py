@@ -89,15 +89,14 @@ def compute_fractal_dimension(image, box_divisor, background_color, offset):
 
         else:
             draw_grid_square(draw, box.is_coastline, box.x_start, box.x_end, box.y_start, box.y_end)
-    #image.save(f'./ireland-coastline-overlays/ireland_coastline_overlay{box_divisor ** 2}_offset{offset}.png')
+    image.save(f'./ireland-coastline-overlays/ireland_coastline_overlay{box_divisor ** 2}_offset{offset}.png')
     image_array = np.array(image)
 
-    num = math.log(coastline_box_count)
-    denom = math.log(box_side_length_pixels)
-    fractal_dimension = (num / denom)
+    coastline_box_count = coastline_box_count
+    box_side_length_pixels
+
     #print(f'Box count {box_count}')
-    print(f'Fractal dimension: {fractal_dimension}')
-    return boxes, fractal_dimension, num, denom
+    return boxes, coastline_box_count, box_side_length_pixels
 
 
 # coastline paradox, modern research, conclusion
@@ -140,10 +139,10 @@ image.save('ireland_coastline_processed.png')
 print(count_coastline(image, 0, image.width, 0, image.height / 2, [0, 0, 0]))
 print(count_coastline(image, 0, image.width, image.height / 2, image.height, [0, 0, 0])) """
 
-box_count_to_fractal_dimension = {}
-box_count_to_scaling_factor = {}
+side_length_to_fractal_dimension = {}
+side_length_to_coastline_count = {}
 
-grid_offset_samples = 20
+grid_offset_samples = 1
 
 for i in range(1, 500):
     total_coastline_boxes = 0
@@ -156,28 +155,31 @@ for i in range(1, 500):
             else:
                 offset = random.randint(0, int(image.width / i))
             print(f'offset: {offset}')
-            boxes, fractal_dimension, num, denom = compute_fractal_dimension(image, i, (255, 255, 255), offset)
-            total_coastline_boxes += num
+            boxes, coastline_count, side_length = compute_fractal_dimension(image, i, (255, 255, 255), offset)
+            print(f'coastline count: {coastline_count}')
+            total_coastline_boxes += coastline_count
         average_coastline_boxes = total_coastline_boxes / grid_offset_samples
-        box_count_to_fractal_dimension[len(boxes)] = fractal_dimension
-        box_count_to_scaling_factor[denom] = average_coastline_boxes
+        side_length_to_coastline_count[side_length] = average_coastline_boxes
 
-box_counts = list(box_count_to_fractal_dimension.keys())
+#box_counts = list(box_count_to_fractal_dimension.keys())
 #print(box_counts)
-fractal_dimensions = list(box_count_to_fractal_dimension.values())
-print(len(list(box_count_to_scaling_factor.keys())))
+#fractal_dimensions = list(box_count_to_fractal_dimension.values())
+print(len(list(side_length_to_coastline_count.keys())))
 
-fit_lower_px = 5
+fit_lower_px = 2
 fit_higher_px = 50
-fit_range = {k:v for k,v in box_count_to_scaling_factor.items() if k >= fit_lower_px and k <= fit_higher_px}
+fit_range = {k:v for k,v in side_length_to_coastline_count.items() if k >= fit_lower_px and k <= fit_higher_px}
 nums = list(fit_range.values())
+nums = [math.log(i) for i in nums]
+
 denoms = list(fit_range.keys())
+denoms = [math.log(1/i) for i in denoms]
 print(len(denoms))
 slope = np.polyfit(denoms, nums, 1)
 trendline = np.poly1d(slope)
 plt.scatter(denoms, nums)
-plt.xlabel(r'$\ln(\epsilon)$')
-plt.ylabel(r'$\ln(N_{\epsilon} (S))$')
+plt.xlabel(r'$\log(1/\epsilon)$')
+plt.ylabel(r'$\log(N_{\epsilon} (S))$')
 plt.plot(denoms, trendline(denoms), color='red')
 plt.title("Estimating the fractal dimension of Ireland's coastline via box-counting")
 
